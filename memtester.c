@@ -32,6 +32,7 @@
 #define EXIT_FAIL_NONSTARTER    0x01
 #define EXIT_FAIL_ADDRESSLINES  0x02
 #define EXIT_FAIL_OTHERTEST     0x04
+#define EXIT_FAIL_SYSTEMERROR   0x08
 
 struct test tests[] = {
     { "Random Value", test_random_value },
@@ -102,9 +103,47 @@ off_t physaddrbase = 0;
 /* Function definitions */
 void usage(char *me) {
     fprintf(stderr, "\n"
-            "Usage: %s [-p physaddrbase [-d device] [-u]] <mem>[B|K|M|G] [loops]\n",
+            "Usage: %s [-s statusfile [-p physaddrbase [-d device] [-u]]] <mem>[B|K|M|G] [loops]\n",
             me);
     exit(EXIT_FAIL_NONSTARTER);
+}
+
+#define TEMP_FILE_TEMPLATE "%s.tmp"
+
+int dump_status(const char *status_file, const char *temp_file, ul loop, ul test)
+{
+    char status[64]; /* It is enough for two 64 bit decimal numbers. */
+    const char *p = status;
+    ssize_t n, w;
+    int fd = open(temp_file, O_CREAT | O_TRUNC | O_WRONLY, S_IRWXU | S_IRWXG);
+
+    if (fd < 0) {
+        return -1;
+    }
+    n = snprintf(status, sizeof(status), "%lu %lu", loop, test);
+    if (n < 0) {
+        close(fd);
+        return -1;
+    }
+
+    while (n > 0) {
+        w = write(fd, p, n);
+        if (w < 0) {
+            close(fd);
+            return -1;
+        }
+        n -= w;
+        p += w;
+    }
+    close(fd);
+
+    /* Atomic replace on the same filesystem. */
+    if (rename(temp_file, status_file) == -1) {
+        unlink(temp_file);
+        return -1;
+    }
+
+    return 0;
 }
 
 int main(int argc, char **argv) {
@@ -116,12 +155,14 @@ int main(int argc, char **argv) {
     void volatile *buf, *aligned;
     ulv *bufa, *bufb;
     int do_mlock = 1, done_mem = 0;
-    int exit_code = 0;
+    int exit_code = 0, n;
     int memfd, opt, memshift;
     size_t maxbytes = -1; /* addressable memory, in bytes */
     size_t maxmb = (maxbytes >> 20) + 1; /* addressable memory, in MB */
     /* Device to mmap memory from with -p, default is normal core */
     char *device_name = "/dev/mem";
+    const char *status_file = NULL;
+    char *temp_file = NULL;
     struct stat statbuf;
     int device_specified = 0;
     char *env_testmask = 0;
@@ -151,8 +192,11 @@ int main(int argc, char **argv) {
         printf("using testmask 0x%lx\n", testmask);
     }
 
-    while ((opt = getopt(argc, argv, "p:d:u")) != -1) {
+    while ((opt = getopt(argc, argv, "s:p:d:u")) != -1) {
         switch (opt) {
+            case 's':
+                status_file = optarg;
+                break;
             case 'p':
                 errno = 0;
                 physaddrbase = (off_t) strtoull(optarg, &addrsuffix, 16);
@@ -363,6 +407,29 @@ int main(int argc, char **argv) {
     if (!do_mlock) fprintf(stderr, "Continuing with unlocked memory; testing "
                            "will be slower and less reliable.\n");
 
+    if (status_file) {
+        n = snprintf(NULL, 0, TEMP_FILE_TEMPLATE, status_file);
+        if (n < 0) {
+            fprintf(stderr, "failed to get a length of "
+                    "a temporary status file name: %s\n",
+                    strerror(errno));
+            exit(EXIT_FAIL_NONSTARTER);
+        }
+        n++;
+        temp_file = malloc(n);
+        if (!temp_file) {
+            fprintf(stderr, "out of memory\n");
+            exit(EXIT_FAIL_NONSTARTER);
+        }
+        n = snprintf(temp_file, n, TEMP_FILE_TEMPLATE, status_file);
+        if (n < 0) {
+            fprintf(stderr, "failed to create "
+                    "a temporary status file name: %s\n",
+                    strerror(errno));
+            exit(EXIT_FAIL_NONSTARTER);
+        }
+    }
+
     /* Do alighnment here as well, as some cases won't trigger above if you
        define out the use of mlock() (cough HP/UX 10 cough). */
     if ((size_t) aligned % pagesize) {
@@ -390,6 +457,10 @@ int main(int argc, char **argv) {
     bufb = (ulv *) ((size_t) aligned + halflen);
 
     for(loop=1; ((!loops) || loop <= loops); loop++) {
+        if (status_file && dump_status(status_file, temp_file, loop, 0) != 0) {
+            exit_code |= EXIT_FAIL_SYSTEMERROR;
+            break;
+        }
         printf("Loop %lu", loop);
         if (loops) {
             printf("/%lu", loops);
@@ -411,6 +482,10 @@ int main(int argc, char **argv) {
             if (testmask && (!((1 << i) & testmask))) {
                 continue;
             }
+            if (status_file && i > 0 && dump_status(status_file, temp_file, loop, i) != 0) {
+                exit_code |= EXIT_FAIL_SYSTEMERROR;
+                break;
+            }
             printf("  %-20s: ", tests[i].name);
             if (!tests[i].fp(bufa, bufb, count)) {
                 printf("ok\n");
@@ -428,5 +503,7 @@ int main(int argc, char **argv) {
     if (do_mlock) munlock((void *) aligned, bufsize);
     printf("Done.\n");
     fflush(stdout);
+    /* keep a status file */
+    free(temp_file);
     exit(exit_code);
 }
