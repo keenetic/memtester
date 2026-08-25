@@ -401,6 +401,7 @@ int main(int argc, char **argv) {
              printf("ok\n");
         } else {
             exit_code |= EXIT_FAIL_ADDRESSLINES;
+            break;
         }
         for (i=0;;i++) {
             if (!tests[i].name) break;
@@ -415,6 +416,7 @@ int main(int argc, char **argv) {
                 printf("ok\n");
             } else {
                 exit_code |= EXIT_FAIL_OTHERTEST;
+                break;
             }
             fflush(stdout);
             /* clear buffer */
