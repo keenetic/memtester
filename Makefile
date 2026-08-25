@@ -14,6 +14,8 @@
 SOURCES		= memtester.c tests.c
 OBJECTS		= $(SOURCES:.c=.o)
 HEADERS		= memtester.h
+VERSION		= `git describe --tag | sed -e 's/-g/-/'`
+VERSION_HDR = memtester_version.h
 
 #
 # Targets
@@ -21,7 +23,15 @@ HEADERS		= memtester.h
 all: memtester
 
 clean:
-	rm -f memtester $(TARGETS) $(OBJECTS) core
+	rm -f memtester $(TARGETS) $(OBJECTS) $(VERSION_HDR) core
 
 memtester: $(OBJECTS)
 	$(CC) $(LDFLAGS) -o $@ memtester.o tests.o
+
+memtester.c: $(VERSION_HDR)
+
+$(VERSION_HDR):
+	@echo "#ifndef __MEMTESTER_VERSION_H__"             > $(VERSION_HDR)
+	@echo "#define __MEMTESTER_VERSION_H__"            >> $(VERSION_HDR)
+	@echo "#define MEMTESTER_VERSION \""$(VERSION)"\"" >> $(VERSION_HDR)
+	@echo "#endif /* __MEMTESTER_VERSION_H__ */"       >> $(VERSION_HDR)

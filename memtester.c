@@ -12,8 +12,6 @@
  *
  */
 
-#define __version__ "4.7.1"
-
 #include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -29,6 +27,7 @@
 #include "types.h"
 #include "sizes.h"
 #include "tests.h"
+#include "memtester_version.h"
 
 #define EXIT_FAIL_NONSTARTER    0x01
 #define EXIT_FAIL_ADDRESSLINES  0x02
@@ -129,7 +128,7 @@ int main(int argc, char **argv) {
     ul testmask = 0;
     int o_flags = O_RDWR | O_SYNC;
 
-    printf("memtester version " __version__ " (%d-bit)\n", UL_LEN);
+    printf("memtester version " MEMTESTER_VERSION " (%d-bit)\n", UL_LEN);
     printf("Copyright (C) 2001-2024 Charles Cazabon.\n");
     printf("Licensed under the GNU General Public License version 2 (only).\n");
     printf("\n");
