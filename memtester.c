@@ -487,6 +487,7 @@ int main(int argc, char **argv) {
                 break;
             }
             printf("  %-20s: ", tests[i].name);
+            fflush(stdout);
             if (!tests[i].fp(bufa, bufb, count)) {
                 printf("ok\n");
             } else {
